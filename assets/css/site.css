@@ -21,7 +21,8 @@
     11  Citation map
     12  Research projects page
     13  Responsive
-    14  Print and reduced motion
+    14  Motions (assets/js/dynamics.js)
+    15  Print and reduced motion
    ========================================================================== */
 
 /* -- 1  Tokens ------------------------------------------------------------ */
@@ -308,6 +309,10 @@ body:not(.home-page) main h2 {
 
 body:not(.home-page) main h2:first-child {
   margin-top: 0;
+}
+
+body:not(.home-page) main section.level2 + section.level2 > h2 {
+  margin-top: 2.5rem;
 }
 
 body:not(.home-page) main h3 {
@@ -739,6 +744,182 @@ body:not(.home-page) main table.table {
   height: auto;
   padding: 0.25rem;
   box-sizing: border-box;
+}
+
+/* On the homepage every figure has the same frame. The interactive view lies beside it in a
+   strip that is swiped (assets/js/papers.js). */
+.home .pub__thumb {
+  aspect-ratio: 16 / 9;
+}
+
+.home .pub__thumb img {
+  height: 100%;
+  object-fit: contain;
+}
+
+.pub__media {
+  min-width: 0;
+}
+
+.pub__slides {
+  display: flex;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.pub__slides::-webkit-scrollbar {
+  display: none;
+}
+
+.pub__slides.is-dragging {
+  scroll-snap-type: none;
+  cursor: grabbing;
+  user-select: none;
+}
+
+.pub__slides > * {
+  flex: 0 0 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+/* The part of the research figure that the paper belongs to, in its letter and color */
+.main .pub__part {
+  margin: 0 0 0.3rem;
+  color: var(--c-b);
+  font-size: 0.82rem;
+}
+
+.main .pub__part--c {
+  color: #c8513f;
+}
+
+.pub__part b {
+  margin-right: 0.15rem;
+  font-family: var(--serif);
+  font-size: 1.05rem;
+}
+
+.pub__demo {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+}
+
+.pub__demo canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.demo__handle {
+  position: absolute;
+  top: -22px;
+  left: -22px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: grab;
+  touch-action: none;
+}
+
+.demo__handle:active {
+  cursor: grabbing;
+}
+
+.demo__handle::before,
+.demo__handle::after {
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  content: "";
+}
+
+.demo__handle::before {
+  border: 2px solid #fff;
+  background: var(--c-c);
+  box-shadow: 0 0 0 1.5px var(--c-c);
+  transition: transform 160ms ease;
+}
+
+.demo__handle:hover::before,
+.demo__handle:active::before {
+  transform: scale(1.2);
+}
+
+.demo__handle.is-inviting::after {
+  border: 2px solid var(--c-c);
+  opacity: 0;
+  animation: invite 1.3s ease-out 3;
+}
+
+@keyframes invite {
+  from {
+    opacity: 0.8;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+
+.pub__bar {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0.15rem;
+}
+
+.pub__bar i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--link);
+}
+
+.pub__bar button {
+  width: 32px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  color: var(--link);
+  background: none;
+}
+
+.pub__bar button:first-child {
+  transform: scaleX(-1);
+}
+
+.pub__bar button[aria-disabled="true"] {
+  color: var(--rule-strong);
+}
+
+.pub__bar svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.main .pub__note {
+  margin: 0.4rem 0 0;
+  color: var(--muted);
+  font-size: 0.86rem;
 }
 
 .pub__body p,
@@ -1180,10 +1361,128 @@ body:not(.home-page) main .da-card h3 {
   }
 }
 
-/* -- 14  Print and reduced motion ----------------------------------------- */
+/* -- 14  Motions (assets/js/dynamics.js) ---------------------------------- */
+
+.home-question {
+  margin-bottom: 0.8rem;
+  color: var(--ink);
+  font-size: clamp(1.2rem, 2vw, 1.4rem);
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+.navbar-collapse {
+  position: relative;
+}
+
+.nav-mark {
+  position: absolute;
+  height: 2px;
+  background: var(--link);
+  pointer-events: none;
+}
+
+.has-nav-mark .navbar .nav-link.active:not(.is-marked) {
+  color: var(--muted) !important;
+}
+
+.has-nav-mark .navbar .nav-link.is-marked {
+  color: var(--ink) !important;
+}
+
+.main {
+  position: relative;
+}
+
+.track {
+  position: absolute;
+  top: 0;
+  left: -47px;
+  width: 30px;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  pointer-events: none;
+}
+
+.track__rest {
+  stroke: var(--rule-strong);
+  stroke-width: 1.2;
+}
+
+.track__read {
+  stroke: var(--link);
+  stroke-width: 1.5;
+}
+
+.track__ahead {
+  stroke-width: 1.4;
+  stroke-dasharray: 4 4;
+}
+
+.track__stop {
+  stop-color: var(--link);
+}
+
+.track__now {
+  fill: var(--link);
+}
+
+.track__dot {
+  fill: var(--bg);
+  stroke: var(--rule-strong);
+  stroke-width: 1.4;
+}
+
+.track__dot.is-reached {
+  fill: var(--link);
+  stroke: var(--link);
+}
+
+/* One column: the trajectory has no room, so progress runs along the navbar */
+.read-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: none;
+  height: 2px;
+  background: var(--link);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+@media (max-width: 991px) {
+  .nav-mark {
+    display: none;
+  }
+
+  .has-nav-mark .navbar .nav-link.active {
+    color: var(--ink) !important;
+  }
+}
+
+@media (min-width: 992px) {
+  .has-nav-mark .navbar .nav-link.active {
+    text-decoration: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .track {
+    display: none;
+  }
+
+  .read-bar {
+    display: block;
+  }
+}
+
+/* -- 15  Print and reduced motion ----------------------------------------- */
 
 @media (prefers-reduced-motion: reduce) {
   * {
+    animation: none !important;
     transition: none !important;
   }
 }
@@ -1191,6 +1490,8 @@ body:not(.home-page) main .da-card h3 {
 @media print {
   .navbar,
   .nav-footer,
+  .track,
+  .read-bar,
   .page-navigation,
   #quarto-margin-sidebar {
     display: none !important;

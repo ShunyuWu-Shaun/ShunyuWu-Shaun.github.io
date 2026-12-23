@@ -9,8 +9,8 @@ body-classes: thinking-page
 <!-- To add a note, copy one <article class="note"> block to the top of .notes.
      Keep the machine-readable timestamp with its UTC offset in datetime=""
      and repeat the date and zone in the visible text. Two or three sentences
-     is the intended length. Update the note shown in the Thinking section of
-     index.qmd so the home page carries the newest one. -->
+     is the intended length. The Thinking section of index.qmd shows one note
+     that belongs to AI for Dynamics, not always the newest one. -->
 <div class="notes">
   <article class="note" id="what-status-buys">
     <p class="note__meta">

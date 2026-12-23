@@ -8,7 +8,7 @@ toc: false
 
 [shunyu.wu@cornell.edu](mailto:shunyu.wu@cornell.edu)
 
-I welcome conversations about learning physical dynamics for control and optimization. My application interests include water-energy systems, the sustainable operation of multi-energy systems serving data centers, and precision materials manufacturing.
+I welcome conversations about AI for Dynamics, from learning the dynamics of a system to controlling it. My application interests include water-energy systems, the sustainable operation of multi-energy systems serving data centers, and precision materials manufacturing.
 
 ## Current appointment
 

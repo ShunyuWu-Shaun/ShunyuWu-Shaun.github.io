@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Build editable SVG illustrations for the research overview and applications.
 
-The overview links physical dynamics, learned trajectories, and optimized inputs.
+The overview links the systems, the models that learn their dynamics, and the actions.
+Parts with a data attribute (seg, pipe, tank, layer, field, state, bar) are redrawn by
+assets/js/dynamics.js when the pointer or the scroll position disturbs a platform.
 Three layouts follow the figure's container width. The applications illustration
 shows water-energy coupling around a data center and structure evolution during
-materials processing. All curves and fields are conceptual schematics.
+materials processing. The field in part B is computed by build_research_field.py. All
+other curves are conceptual schematics.
 
 Run from the repository root with Python's standard library:
     python3 scripts/build_research_figure.py
@@ -12,12 +15,14 @@ Run from the repository root with Python's standard library:
 
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 INCLUDE = ROOT / "_includes" / "research-overview.qmd"
 APPLICATIONS = ROOT / "_includes" / "dynamics-applications.qmd"
+FIELD = json.loads((ROOT / "scripts" / "research_field.json").read_text(encoding="utf-8"))   # build_research_field.py
 
 # Direction colours, identical to --c-a, --c-b and --c-c in assets/css/site.css
 PURPLE, TEAL, CORAL = "#9467BD", "#31859A", "#EA7F6F"
@@ -114,12 +119,27 @@ def server_rack(x, y, height=43):
 
 def structure_tile(x, y, stage):
     out = [ISO.box(x, y, 0, 27, 27, 3, top="#f6f0fb", left="#d8c4eb", right="#bea1d7")]
-    for j in range(3):
-        for k in range(3):
-            a, b = x + 6 + j * 7, y + 6 + k * 7
-            angle = (j * 1.1 + k * 0.8) * (1 - stage / 2)
-            dx, dy = 3.5 * math.cos(angle), 3.5 * math.sin(angle)
-            out.append(ISO.line([(a - dx, b - dy, 3.5), (a + dx, b + dy, 3.5)], PURPLE, 1.5))
+    for j in range(4):
+        for k in range(4):
+            u, v = j / 3, k / 3                  # position in the tile, 0 to 1
+            a, b = x + 4.5 + 18 * u, y + 4.5 + 18 * v
+            angle = (4.6 * u + 3.3 * v) * (1 - stage / 2)
+            dx, dy = 2.7 * math.cos(angle), 2.7 * math.sin(angle)
+            out.append(ISO.line([(a - dx, b - dy, 3.5), (a + dx, b + dy, 3.5)], PURPLE, 1.3,
+                                f' data-seg="{f(a)} {f(b)} {angle:.3f} {stage} {u:.2f} {v:.2f}"'))
+    return "".join(out)
+
+
+def warm_water(points, start, step=6):
+    """Short pieces along a pipe. The script shows a pulse of warm water moving through them."""
+    out, done = [], 0
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        length = math.hypot(x1 - x0, y1 - y0)
+        n = max(1, round(length / step))
+        for i in range(n):
+            ends = [(x0 + (x1 - x0) * s, y0 + (y1 - y0) * s, 0.8) for s in (i / n, (i + 1) / n)]
+            out.append(ISO.line(ends, CORAL, 2.6, f' opacity="0" data-pipe="{f(done + length * (i + 0.5) / n)} {start}"'))
+        done += length
     return "".join(out)
 
 
@@ -163,13 +183,16 @@ def tile(s, tint, thick=10):
 def platform_a():
     """Data center water-energy coupling above a sequence of material states."""
     out = [tile(SA, PURPLE)]
-    for pts in ([(35, 43), (35, 62), (113, 62), (113, 34)],
-                [(72, 35), (94, 35), (94, 20)]):
+    for start, pts in ((0.1, [(35, 43), (35, 62), (113, 62), (113, 34)]),
+                       (0.5, [(72, 35), (94, 35), (94, 20)])):
         out.append(ISO.line([(a, b, 0.8) for a, b in pts], PIPE, 3.2))
         out.append(ISO.line([(a, b, 0.8) for a, b in pts], PIPE_HI, 1.1))
+        out.append(warm_water(pts, start))
     for x in (20, 39, 58):
         out.append(server_rack(x, 18))
-    out.append(ISO.cylinder(96, 22, 0, 9, 19, "gw", top="#dcebf5"))
+    (tx, ty), (ta, tb) = ISO.p(96, 22), ISO.radii(9)
+    out.append(f'<g data-tank="{f(tx)} {f(ty)} {f(ta)} {f(tb)} 19">'
+               + ISO.cylinder(96, 22, 0, 9, 19, "gw", top="#dcebf5") + "</g>")
     out.append(ISO.box(102, 43, 0, 20, 16, 12))
     out.append(ISO.line([(10, 78, 0.5), (137, 78, 0.5)], PURPLE, 1, ' opacity="0.3"'))
     for stage, x in enumerate((24, 65, 106)):
@@ -180,30 +203,28 @@ def platform_a():
     return "".join(out)
 
 
-def grid_plate(x0, y0, z, size, n, colors, gap=1.4):
-    """An n-by-n grid of coloured cells lying flat at height z."""
-    cell = size / n
-    out = [ISO.poly([(x0 - 1.5, y0 - 1.5, z), (x0 + size + 1.5, y0 - 1.5, z), (x0 + size + 1.5, y0 + size + 1.5, z),
-                     (x0 - 1.5, y0 + size + 1.5, z)], "#ffffff", "#ffffff", 0.8, ' fill-opacity="0.85"')]
-    for i in range(n):
-        for j in range(n):
-            a, b = x0 + i * cell + gap / 2, y0 + j * cell + gap / 2
-            out.append(ISO.poly([(a, b, z), (a + cell - gap, b, z), (a + cell - gap, b + cell - gap, z), (a, b + cell - gap, z)],
-                                colors[i][j]))
-    return "".join(out)
+def field_plate(x0, y0, z, size, image, frames, extra=""):
+    """A computed field lying flat at height z. The image holds its states below each other, and
+    the last one is shown. Each state has a border of one pixel, which the clip path hides."""
+    n = FIELD["shown"]
+    px = size / n
+    ox, oy = ISO.p(x0, y0, z)
+    rim = ISO.poly([(x0 - 1.5, y0 - 1.5, z), (x0 + size + 1.5, y0 - 1.5, z), (x0 + size + 1.5, y0 + size + 1.5, z),
+                    (x0 - 1.5, y0 + size + 1.5, z)], "#ffffff", "#ffffff", 0.8)
+    return (f'{rim}<g transform="matrix({C:.4f} {H:.4f} {-C:.4f} {H:.4f} {ox:.2f} {oy:.2f})" clip-path="url(#rf-field)">'
+            f'<image x="{-px:g}" y="{-((frames - 1) * (n + 2) + 1) * px:g}" width="{(n + 2) * px:g}" '
+            f'height="{frames * (n + 2) * px:g}" preserveAspectRatio="none" href="{image}"{extra}/></g>')
 
 
-def glass_layer(x0, y0, z, size):
-    out = [ISO.poly([(x0, y0, z), (x0 + size, y0, z), (x0 + size, y0 + size, z), (x0, y0 + size, z)],
-                    TEAL, "#ffffff", 1.1, ' fill-opacity="0.16"')]
-    for w in range(3):
-        yy = y0 + size * (w + 1) / 4
-        pts = [(x0 + 3 + (size - 6) * s / 24, yy + 3.2 * math.sin(2 * math.pi * (w + 1) * s / 24), z) for s in range(25)]
-        out.append(ISO.line(pts, TEAL, 0.9, ' opacity="0.75"'))
-    out.append('<g filter="url(#rf-glow)">'
-               + ISO.line([(x0, y0, z), (x0 + size, y0, z), (x0 + size, y0 + size, z), (x0, y0 + size, z), (x0, y0, z)],
-                          TEAL, 0.9, ' opacity="0.8"') + "</g>")
-    return "".join(out)
+def glass_layer(x0, y0, z, size, lines, order):
+    """A state between the first and the last, drawn by its streamlines."""
+    d = "".join("M" + "L".join(f"{f(a)} {f(b)}" for a, b in (ISO.p(x0 + size * u, y0 + size * v, z) for u, v in line))
+                for line in lines)
+    rim = [(x0, y0, z), (x0 + size, y0, z), (x0 + size, y0 + size, z), (x0, y0 + size, z)]
+    return (ISO.poly(rim, TEAL, "#ffffff", 1.1, ' fill-opacity="0.16"')
+            + f'<path d="{d}" fill="none" stroke="{mix(TEAL, "#0c3a47", 0.25)}" stroke-width="0.9" stroke-linejoin="round" '
+              f'opacity="0.75" data-layer="{order}"/>'
+            + '<g filter="url(#rf-glow)">' + ISO.line(rim + rim[:1], TEAL, 0.9, ' opacity="0.8"') + "</g>")
 
 
 OP_X = OP_Y = 35                              # corner of the operator stack on platform B
@@ -211,37 +232,39 @@ OP_SIZE, OP_TOP = 48, 78
 
 
 def platform_b():
-    """Neural solvers: an input field passes up through operator layers and leaves as the solution."""
-    n = 5
-    fin = [[mix("#f1e9fa", PURPLE, 0.5 + 0.45 * math.sin(1.3 * i + 0.8 * j) * math.cos(0.7 * j - 0.4 * i)) for j in range(n)]
-           for i in range(n)]
-    fout = [[mix("#e2f3f6", TEAL, 0.5 + 0.42 * math.sin(0.9 * i + 0.6 * j + 0.8)) for j in range(n)] for i in range(n)]
+    """A learned model: the first state of a field passes up through the layers to the predicted state."""
     out = [tile(SB, TEAL),
            ISO.box(OP_X - 4, OP_Y - 4, 0, OP_SIZE + 8, OP_SIZE + 8, 4, top="#ffffff", left="#dbe8eb", right="#c7dde2")]
     for cx, cy in ((OP_X, OP_Y), (OP_X + OP_SIZE, OP_Y), (OP_X + OP_SIZE, OP_Y + OP_SIZE), (OP_X, OP_Y + OP_SIZE)):
         out.append(ISO.line([(cx, cy, 6), (cx, cy, OP_TOP)], TEAL, 0.8, ' opacity="0.35"'))
-    out.append(grid_plate(OP_X, OP_Y, 6, OP_SIZE, n, fin))
-    for z in (26, 42, 58):
-        out.append(glass_layer(OP_X, OP_Y, z, OP_SIZE))
-    out.append(grid_plate(OP_X, OP_Y, OP_TOP, OP_SIZE, n, fout))
+    out.append(field_plate(OP_X, OP_Y, 6, OP_SIZE, FIELD["first"], 1))
+    for order, z in enumerate((26, 42, 58)):
+        out.append(glass_layer(OP_X, OP_Y, z, OP_SIZE, FIELD["lines"][order], order))
+    frames, step = FIELD["frames"], OP_SIZE * (FIELD["shown"] + 2) / FIELD["shown"]
+    out.append(field_plate(OP_X, OP_Y, OP_TOP, OP_SIZE, FIELD["states"], frames, f' data-field="{frames} {step:g} {OP_SIZE / FIELD["shown"]:g}"'))
     return "".join(out)
 
 
 def platform_c():
     """A predicted state trajectory under a limit and an optimized input schedule."""
+    # the trajectory as points, so that the script can add the response to a different input
+    pieces = [((-60, 36), (-41, 33), (-33, 11), (-17, 8)), ((-17, 8), (-1, 5), (11, -3), (26, -3)),
+              ((26, -3), (41, -3), (44, -1), (61, -1))]
+    curve = [bez(*piece, s / 14) for piece in pieces for s in range(14)] + [(61, -1)]
     out = [tile(SB, CORAL),
            '<path d="M-55 63V18M55 63V18" stroke="#b8c5cf" stroke-width="3"/>',
            '<rect x="-78" y="-42" width="156" height="105" rx="7" fill="#ffffff" stroke="#d7dfe6"/>',
            '<path d="M-61 -23V44H62" fill="none" stroke="#9faebb" stroke-width="1"/>',
            '<path d="M-61 -13H62" fill="none" stroke="#b7a4ca" stroke-width="1.2" stroke-dasharray="4 3"/>',
-           '<path d="M-60 36C-41 33 -33 11 -17 8S11 -3 26 -3S44 -1 61 -1" '
-           f'fill="none" stroke="{CORAL}" stroke-width="2.6"/>',
+           f'<path d="M{"L".join(f"{f(x)} {f(y)}" for x, y in curve)}" '
+           f'fill="none" stroke="{CORAL}" stroke-width="2.6" stroke-linejoin="round" data-state=""/>',
            text(-60, -29, "state", 9, MUTED, "start"),
            text(60, -20, "limit", 9, MUTED, "end"),
            text(56, 38, "time", 9, MUTED)]
     for j, height in enumerate((8, 15, 21, 15, 11, 13)):
-        out.append(ISO.box(28 + j * 10, 88 - j * 3, 0, 7, 7, height,
-                           top=mix(CORAL, "#ffffff", 0.5), left=mix(CORAL, "#ffffff", 0.2), right=CORAL))
+        out.append(f'<g data-bar="{28 + j * 10} {88 - j * 3} 7 {height}">'
+                   + ISO.box(28 + j * 10, 88 - j * 3, 0, 7, 7, height,
+                             top=mix(CORAL, "#ffffff", 0.5), left=mix(CORAL, "#ffffff", 0.2), right=CORAL) + "</g>")
     return "".join(out)
 
 
@@ -266,6 +289,7 @@ def sprite_defs():
         '<filter id="rf-blob" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="38"/></filter>'
         '<filter id="rf-glow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.2" result="b"/>'
         '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>'
+        f'<clipPath id="rf-field"><rect width="{OP_SIZE}" height="{OP_SIZE}"/></clipPath>'
         '<linearGradient id="rf-gs" x1="0" x2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="0.55" stop-color="#e3e8ed"/>'
         '<stop offset="1" stop-color="#c3ccd6"/></linearGradient>'
         '<linearGradient id="rf-gw" x1="0" x2="1"><stop offset="0" stop-color="#f5f9fc"/><stop offset="1" stop-color="#bcd0df"/></linearGradient>'
@@ -304,8 +328,20 @@ class Layout:
     def add(self, *parts):
         self.body.extend(parts)
 
-    def use(self, panel, x, y):
-        self.add(f'<use href="#rf-{panel}" x="{f(x)}" y="{f(y)}"/>')
+    def part(self, key, x, y, base):
+        """Platform and label of one direction, grouped so that the pointer can disturb it."""
+        half = (SA if key == "a" else SB) * C
+        top = y + {"a": A_TOP, "b": B_TOP, "c": C_OUTPUT[1]}[key]
+        bottom = base + self.depth(key)
+        self.add(f'<g data-part="{key}"><rect x="{f(x - half)}" y="{f(top)}" width="{f(2 * half)}" '
+                 f'height="{f(bottom - top)}" fill="none" pointer-events="all"/>'
+                 f'<use href="#rf-{key}" x="{f(x)}" y="{f(y)}"/>')
+        self.label(x, base, key, *LABELS[key])
+        self.add("</g>")
+
+    def depth(self, key):
+        """Distance from a label's title to just below its last line."""
+        return (38 + 17 * (len(LABELS[key][1]) - 1)) * self.ts
 
     def card(self, blobs):
         w, h, n = self.w, self.h, self.name
@@ -325,7 +361,7 @@ class Layout:
                          '</linearGradient>')
         return f"url(#{gid})"
 
-    def curve(self, p0, p1, p2, p3, c0, c1, particles=(0.35, 0.62), dashed=False):
+    def curve(self, p0, p1, p2, p3, c0, c1, particles=(0.35, 0.62), dashed=False, flow=""):
         """A cubic flow from p0 to p3 with an arrow head, a soft ribbon and a few particles."""
         d = f"M{f(p0[0])} {f(p0[1])}C{f(p1[0])} {f(p1[1])} {f(p2[0])} {f(p2[1])} {f(p3[0])} {f(p3[1])}"
         ex, ey = p3
@@ -333,18 +369,18 @@ class Layout:
         ang = math.degrees(math.atan2(ey - qy, ex - qx))
         tip = (ex + math.cos(math.radians(ang)) * 7, ey + math.sin(math.radians(ang)) * 7)
         if dashed:
-            self.add(f'<path d="{d}" fill="none" stroke="{c0}" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 4"/>',
+            self.add(f'<g data-flow="{flow}"><path d="{d}" fill="none" stroke="{c0}" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 4"/></g>',
                      head(*tip, ang, c1))
             return
         paint = self.gradient(p0, p3, c0, c1)
-        self.add(f'<path d="{d}" fill="none" stroke="{paint}" stroke-width="11" stroke-linecap="round" opacity="0.18"/>',
-                 f'<path d="{d}" fill="none" stroke="{paint}" stroke-width="2.4" stroke-linecap="round"/>')
+        self.add(f'<g data-flow="{flow}"><path d="{d}" fill="none" stroke="{paint}" stroke-width="11" stroke-linecap="round" opacity="0.18"/>',
+                 f'<path d="{d}" fill="none" stroke="{paint}" stroke-width="2.4" stroke-linecap="round"/></g>')
         for s in particles:
             x, y = bez(p0, p1, p2, p3, s)
             self.add(f'<circle cx="{f(x)}" cy="{f(y)}" r="2.3" fill="#ffffff" stroke="{c1}" stroke-width="1.1"/>')
         self.add(head(*tip, ang, c1))
 
-    def route(self, pts, c0, c1, end_dir, dashed=False, radius=10, particles=()):
+    def route(self, pts, c0, c1, end_dir, dashed=False, radius=10, particles=(), flow=""):
         """A flow along straight segments with rounded corners, ending in an arrow head."""
         d = [f"M{f(pts[0][0])} {f(pts[0][1])}"]
         for prev, cur, nxt in zip(pts, pts[1:], pts[2:]):
@@ -361,12 +397,12 @@ class Layout:
         ex, ey = pts[-1]
         tip = (ex + math.cos(math.radians(ang)) * 7, ey + math.sin(math.radians(ang)) * 7)
         if dashed:
-            self.add(f'<path d="{d}" fill="none" stroke="{c0}" stroke-width="2" stroke-linecap="round" '
-                     'stroke-linejoin="round" stroke-dasharray="5 4"/>', head(*tip, ang, c1))
+            self.add(f'<g data-flow="{flow}"><path d="{d}" fill="none" stroke="{c0}" stroke-width="2" stroke-linecap="round" '
+                     'stroke-linejoin="round" stroke-dasharray="5 4"/></g>', head(*tip, ang, c1))
             return
         paint = self.gradient(pts[0], pts[-1], c0, c1)
-        self.add(f'<path d="{d}" fill="none" stroke="{paint}" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" opacity="0.18"/>',
-                 f'<path d="{d}" fill="none" stroke="{paint}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>')
+        self.add(f'<g data-flow="{flow}"><path d="{d}" fill="none" stroke="{paint}" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" opacity="0.18"/>',
+                 f'<path d="{d}" fill="none" stroke="{paint}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>')
         for x, y in particles:
             self.add(f'<circle cx="{f(x)}" cy="{f(y)}" r="2.3" fill="#ffffff" stroke="{c1}" stroke-width="1.1"/>')
         self.add(head(*tip, ang, c1))
@@ -390,10 +426,11 @@ class Layout:
                 f'font-family="{FONT}">{defs}{"".join(self.body)}</svg>')
 
 
+# Object, solution, action. The lines under B are the sources from which a model learns the dynamics.
 LABELS = {
-    "a": ("Physical dynamics", "water-energy and materials"),
-    "b": ("Learning dynamics", "predict evolving physical fields"),
-    "c": ("Model2Action", "control and optimization"),
+    "a": ("Physical systems", ["water-energy systems", "materials processing"]),
+    "b": ("Learned dynamics", ["data · physical structure", "pretraining and transfer", "multiphysics coupling"]),
+    "c": ("Model2Action", ["control and optimization"]),
 }
 WORD_MODEL, WORD_DECIDE = "#7b54a8", "#277084"
 LOOP_TEXT, LOOP_COLOR = "decision error trains the model", "#c9604f"
@@ -401,66 +438,60 @@ LOOP_TEXT, LOOP_COLOR = "decision error trains the model", "#c9604f"
 
 def wide():
     """Three platforms in a row: decision error arcs over the top, act returns along the bottom."""
-    lay = Layout("wide", 760, 420, type_scale=14 / 13)
+    lay = Layout("wide", 760, 458, type_scale=14 / 13)
     mid = 206                                   # the left and right platform corners sit on this line
     xa = 19 + SA * C
     xb = xa + SA * C + 16 + SB * C
     xc = xb + SB * C + 16 + SB * C
     ya, yb = mid - SA * H, mid - SB * H
     lay.card([(150, 210, 150, PURPLE), (410, 150, 120, TEAL), (650, 230, 140, CORAL)])
-    lay.use("a", xa, ya)
-    lay.use("b", xb, yb)
-    lay.use("c", xc, yb)
+    base = mid + 108
+    for key, x, y in (("a", xa, ya), ("b", xb, yb), ("c", xc, yb)):
+        lay.part(key, x, y, base)
     ax0, ax1 = xa + SA * C - 26, xb - 54
-    lay.curve((ax0, mid - 4), (ax0 + 22, mid - 22), (ax1 - 22, mid - 22), (ax1, mid - 12), PURPLE, TEAL)
+    lay.curve((ax0, mid - 4), (ax0 + 22, mid - 22), (ax1 - 22, mid - 22), (ax1, mid - 12), PURPLE, TEAL, flow="learn")
     lay.word((ax0 + ax1) / 2, mid - 31, "learn", WORD_MODEL)
     bx0, bx1 = xb + SB * C - 36, xc - 80
-    lay.curve((bx0, mid - 8), (bx0 + 22, mid - 26), (bx1 - 22, mid - 26), (bx1, mid - 14), TEAL, CORAL)
+    lay.curve((bx0, mid - 8), (bx0 + 22, mid - 26), (bx1 - 22, mid - 26), (bx1, mid - 14), TEAL, CORAL, flow="optimize")
     lay.word((bx0 + bx1) / 2, mid - 35, "optimize", WORD_DECIDE)
     sx, sy = xc + C_OUTPUT[0], yb + C_OUTPUT[1]
     tx, ty = xb + B_OUT[0], yb + B_OUT[1]
     ctrl = ((sx - 6, sy - 6), (sx - 20, sy - 70), (tx + 90, ty - 80), (tx + 12, ty - 10))
-    lay.curve(*ctrl, CORAL, CORAL, dashed=True)
+    lay.curve(*ctrl, CORAL, CORAL, dashed=True, flow="error")
     apex = min((bez(*ctrl, j / 50) for j in range(51)), key=lambda q: q[1])
     lay.word(apex[0], apex[1] - 10, LOOP_TEXT, LOOP_COLOR)
-    base = mid + 108
-    for key, x in (("a", xa), ("b", xb), ("c", xc)):
-        lay.label(x, base, key, LABELS[key][0], [LABELS[key][1]])
-    lay.curve((xc, base + 46), (xc - 40, base + 74), (xa + 40, base + 74), (xa, base + 50), CORAL, PURPLE,
-              particles=(0.3, 0.5, 0.7))
-    lay.word((xa + xc) / 2, base + 87, "act", MUTED)
+    lay.curve((xc, base + 56), (xc - 60, base + 116), (xa + 60, base + 116), (xa, base + 70), CORAL, PURPLE,
+              particles=(0.3, 0.5, 0.7), flow="act")
+    lay.word((xa + xc) / 2, base + 124, "act", MUTED)
     return lay
 
 
 def mid():
     """A on top, B and C below: model and act run down and up the sides, the loop closes underneath."""
-    lay = Layout("mid", 520, 650)
+    lay = Layout("mid", 520, 690)
     xa, ya = 260, 110
     xb, xc, yb = 132, 388, 396
     lay.card([(260, 180, 150, PURPLE), (120, 440, 125, TEAL), (400, 440, 130, CORAL)])
-    lay.use("a", xa, ya)
-    lay.use("b", xb, yb)
-    lay.use("c", xc, yb)
-    lay.label(xa, ya + 2 * SA * H + 42, "a", LABELS["a"][0], [LABELS["a"][1]])
+    base = yb + 2 * SB * H + 40
+    lay.part("a", xa, ya, ya + 2 * SA * H + 42)
+    lay.part("b", xb, yb, base)
+    lay.part("c", xc, yb, base)
     a_left = (xa - SA * C, ya + SA * H)
     a_right = (xa + SA * C, ya + SA * H)
     end = (xb - 30, yb + B_TOP - 6)
-    lay.curve((a_left[0] + 2, a_left[1] + 20), (a_left[0] - 34, a_left[1] + 60), (end[0] - 22, end[1] - 70), end, PURPLE, TEAL)
+    lay.curve((a_left[0] + 2, a_left[1] + 20), (a_left[0] - 34, a_left[1] + 60), (end[0] - 22, end[1] - 70), end, PURPLE, TEAL, flow="learn")
     lay.word(a_left[0] - 78, a_left[1] + 86, "learn", WORD_MODEL)
     bx0, bx1 = xb + SB * C - 12, xc - SB * C + 8
     corner = yb + SB * H
     lay.curve((bx0, corner - 6), (bx0 + 18, corner - 22), (bx1 - 18, corner - 22), (bx1, corner - 8), TEAL, CORAL,
-              particles=(0.5,))
+              particles=(0.5,), flow="optimize")
     lay.word((bx0 + bx1) / 2, corner - 30, "optimize", WORD_DECIDE)
     start = (xc + C_RIGHT[0] + 12, yb + C_RIGHT[1])
     lay.curve(start, (start[0] + 26, start[1] - 50), (a_right[0] + 70, a_right[1] + 70), (a_right[0] + 8, a_right[1] + 18),
-              CORAL, PURPLE)
+              CORAL, PURPLE, flow="act")
     lay.word(a_right[0] + 108, a_right[1] + 86, "act", MUTED)
-    base = yb + 2 * SB * H + 40
-    lay.label(xb, base, "b", LABELS["b"][0], [LABELS["b"][1]])
-    lay.label(xc, base, "c", LABELS["c"][0], [LABELS["c"][1]])
-    lay.curve((xc, base + 44), (xc - 30, base + 70), (xb + 30, base + 70), (xb, base + 48), CORAL, CORAL, dashed=True)
-    lay.word((xb + xc) / 2, base + 82, LOOP_TEXT, LOOP_COLOR)
+    lay.curve((xc, base + 46), (xc - 20, base + 112), (xb + 40, base + 112), (xb, base + 82), CORAL, CORAL, dashed=True, flow="error")
+    lay.word((xb + xc) / 2, base + 118, LOOP_TEXT, LOOP_COLOR)
     return lay
 
 
@@ -469,28 +500,24 @@ def narrow():
     x = 160
     ya = 20 - A_TOP
     a_label = ya + 2 * SA * H + 40
-    yb = a_label + 30 + 44 - B_TOP + 8
+    yb = a_label + 47 + 44 - B_TOP + 8
     b_label = yb + 2 * SB * H + 40
-    yc = b_label + 30 + 44 - (C_OUTPUT[1] - 8) + 8
+    yc = b_label + 64 + 44 - (C_OUTPUT[1] - 8) + 8
     c_label = yc + 2 * SB * H + 40
     height = int(c_label + 30 + 62)
     lay = Layout("narrow", 336, height)
     lay.card([(x, ya + 70, 150, PURPLE), (x, yb + 40, 125, TEAL), (x, yc + 40, 135, CORAL)])
-    lay.use("a", x, ya)
-    lay.use("b", x, yb)
-    lay.use("c", x, yc)
-    lay.label(x, a_label, "a", LABELS["a"][0], [LABELS["a"][1]])
-    lay.label(x, b_label, "b", LABELS["b"][0], [LABELS["b"][1]])
-    lay.label(x, c_label, "c", LABELS["c"][0], [LABELS["c"][1]])
-    for top, word, c0, c1, color in ((a_label + 42, "learn", PURPLE, TEAL, WORD_MODEL),
-                                     (b_label + 42, "optimize", TEAL, CORAL, WORD_DECIDE)):
-        lay.route([(x, top), (x, top + 22)], c0, c1, "down")
+    for key, y, base in (("a", ya, a_label), ("b", yb, b_label), ("c", yc, c_label)):
+        lay.part(key, x, y, base)
+    for top, word, c0, c1, color in ((a_label + 59, "learn", PURPLE, TEAL, WORD_MODEL),
+                                     (b_label + 76, "optimize", TEAL, CORAL, WORD_DECIDE)):
+        lay.route([(x, top), (x, top + 22)], c0, c1, "down", flow=word)
         lay.word(x + 14, top + 17, word, color, "start")
     # Decision error from the trajectory plot to the learned field.
     right = lay.w - 26
     start = (x + C_RIGHT[0] + 10, yc + C_RIGHT[1])
     end = (x + B_OUT[0] + 14, yb + B_OUT[1])
-    lay.route([start, (right, start[1]), (right, end[1]), end], CORAL, CORAL, "left", dashed=True)
+    lay.route([start, (right, start[1]), (right, end[1]), end], CORAL, CORAL, "left", dashed=True, flow="error")
     my = (start[1] + end[1]) / 2
     lay.word(0, 0, LOOP_TEXT, LOOP_COLOR, extra=f' transform="translate({f(right + 5)} {f(my)}) rotate(90)"')
     # act: from under C's label back up the left side to platform A
@@ -498,7 +525,7 @@ def narrow():
     bottom = c_label + 30 + 30
     a_corner = (x - SA * C, ya + SA * H)
     lay.route([(x, c_label + 42), (x, bottom), (left, bottom), (left, a_corner[1] + 20)], CORAL, PURPLE, "up",
-              particles=((x - 50, bottom), (left, (bottom + a_corner[1]) / 2)))
+              particles=((x - 50, bottom), (left, (bottom + a_corner[1]) / 2)), flow="act")
     lay.word((x + left) / 2, bottom + 19, "act", MUTED)
     return lay
 
@@ -506,10 +533,11 @@ def narrow():
 # ------------------------------------------------------------------ output
 
 DESCRIPTION = (
-    "Three research directions form one sequence. A shows data center water-energy coupling and a sequence "
-    "of evolving material structures. B shows a neural operator mapping an input field to a predicted state. "
-    "C shows an illustrative state trajectory under a constraint and an input schedule. The solid arrows "
-    "connect learning, optimization, and physical action. A dashed arrow returns decision error to model training."
+    "AI for Dynamics in three linked parts. A, physical systems, shows data center water-energy coupling and evolving "
+    "material structures. B, learned dynamics, shows a neural operator that maps the vorticity field of a flow to its later state. "
+    "It learns from data, physical structure, pretraining and transfer, and multiphysics coupling. C, Model2Action, "
+    "shows a state trajectory under a limit and an input schedule. Solid arrows connect learning, optimization, and "
+    "action on the system. A dashed arrow returns decision error to model training."
 )
 
 

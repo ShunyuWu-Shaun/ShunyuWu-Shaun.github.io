@@ -1,11 +1,11 @@
 ---
 title: "Research projects"
-description-meta: "Research projects in physical dynamics, learning, and control."
+description-meta: "Research projects in AI for Dynamics: physical systems, learned dynamics, and control."
 toc: false
 body-classes: projects-page
 ---
 
-## Physical dynamics
+## Physical systems {#physical-dynamics}
 
 {{< include ../_includes/dynamics-applications.qmd >}}
 
@@ -17,7 +17,7 @@ My engineering interests focus on water-energy systems and the sustainable opera
 
 I work with [Professor Fengqi You](https://www.peese.org/professor/) on neural operators for dynamic modeling and optimization in precision materials manufacturing.
 
-## Learning dynamics
+## Learned dynamics {#learning-dynamics}
 
 ### Water demand and pressure
 

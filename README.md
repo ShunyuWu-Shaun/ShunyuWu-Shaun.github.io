@@ -17,16 +17,18 @@ GitHub Actions workflow deploys. Nothing in `_site/` is committed.
 
 | Path | Page |
 |---|---|
-| `index.qmd` | Home: profile column, dynamics research statement, overview figure, news, selected papers, latest note |
+| `index.qmd` | Home: profile column, research question, overview figure, selected papers, news, latest note, service, citation map |
 | `news/index.qmd` | News timeline |
-| `research/index.qmd` | Research program: physical dynamics, learned models, control and optimization |
+| `research/index.qmd` | Research program, AI for Dynamics: physical systems, learned dynamics, Model2Action |
 | `publications/index.qmd` | Publications by year, with direction tags |
 | `projects/` | Research projects grouped by direction, with source-linked summaries |
 | `thinking/index.qmd` | Short working notes, newest first |
 | `service/index.qmd`, `contact/index.qmd` | Service, contact |
 
-The three directions are A, physical dynamics; B, learning dynamics; and C,
-Model2Action for control and optimization. Keep the letters
+The research line is AI for Dynamics, written as object, solution, and action:
+A, physical systems; B, learned dynamics; and C, Model2Action for control and
+optimization. The four sources of a learned model stand under B in general terms
+(data, physical structure, pretraining and transfer, multiphysics coupling). Keep the letters
 and the names identical across the home page, the research page, the
 publication tags, and the project headings. Publications are listed by year,
 and a paper can carry more than one direction tag.
@@ -60,21 +62,54 @@ with container queries, so the layout follows the width of the figure rather
 than the window. `quarto preview` caches included files, so restart the preview
 after regenerating the figure.
 
+## Motions
+
+`assets/js/dynamics.js` holds the motions of the site. Each one starts when it can
+be seen or when the pointer reaches it, and then comes to rest:
+
+| Place | Process |
+|---|---|
+| Research figure | One pass of about seven seconds. A: relaxation of an order parameter, advection and diffusion in the pipes. B: vorticity of a decaying two-dimensional flow (Navier-Stokes), computed beforehand by `scripts/build_research_field.py`. C: heat equation under an input that is optimized until the state is below its limit. A bright segment runs along each arrow in turn. Pointing at one part repeats that part |
+| Line between the columns | Path of a forced nonlinear oscillator. The solid part ends at the point that is read. The dashed part is the forecast of a model with wrong parameters, and each section brings the parameters closer to the true ones |
+| Mark under the menu | Section that is read |
+
+With the system setting "reduce motion" only the resting state is shown, and the
+page is complete without the script. Parts of the figure that move carry data
+attributes written by `scripts/build_research_figure.py`; change both files together.
+
+## Interactive views of the papers
+
+`assets/js/papers.js` adds a second slide to each selected publication on the
+homepage. A swipe, a mouse drag or the arrows below the figure open it. Each view
+computes a simplified model on synthetic data. It is one drawing with one coral
+handle, a few words and no explanation:
+
+| `data-demo` | Paper | What the handle does |
+|---|---|---|
+| `spto` | SPTO | Moves the training objective from forecast error to schedule cost |
+| `kbbcm` | KbBcM | Adds the lag penalty, then the correction of repeated errors |
+| `criticoder` | CritiCoder | Pulls the measured pressure down at any hour |
+| `drift` | DRIFT | Moves the target of the robot |
+| `controller` | Constrained RL controller | Sets the initial state |
+
+After a change, raise the version number of the script or stylesheet in
+`_quarto.yml` (`papers.js`: in `index.qmd`).
+
 ## Adding a note to Thinking
 
 Copy an `<article class="note">` block to the **top** of the `.notes`
 container in `thinking/index.qmd` and edit it. Three rules:
 
 - Two or three sentences. A note states a position, not a defense of it.
-- Give the article a stable `id`; the home page links to the newest one.
+- Give the article a stable `id`; the home page links to one of the notes.
 - Date it in the time zone you were in, both machine-readable and in words:
 
 ```html
 <time datetime="2026-09-07T11:40:00-04:00">7 September 2026, EDT (UTC−04:00)</time>
 ```
 
-Then update the note shown in the Thinking section of `index.qmd`, which is
-the last section on the home page, so it carries the newest one.
+The Thinking section of the home page (`index.qmd`) shows one note that belongs
+to AI for Dynamics. Replace it when a newer note fits that line better.
 
 ## Design
 

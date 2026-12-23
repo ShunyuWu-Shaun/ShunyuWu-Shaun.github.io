@@ -1,18 +1,18 @@
 ---
 title: "Research"
-description-meta: "Learning physical dynamics for control and optimization in water-energy systems, sustainable data center energy systems, and precision materials manufacturing."
+description-meta: "AI for Dynamics: learned models of dynamical systems for control and optimization, in water-energy systems and materials processing."
 toc: false
 ---
 
 ::: {#physical-intelligence-and-its-substrate}
 
-I study how learned models of physical dynamics can guide control and optimization in water-energy systems and precision materials manufacturing.
+When and how does AI learn dynamics? My research line on this question is AI for Dynamics. It covers the systems, the models that learn their dynamics, and the actions computed from those models.
 
 {{< include ../_includes/research-overview.qmd >}}
 
 :::
 
-## Physical dynamics {#a.-physical-dynamics}
+## Physical systems {#a.-physical-dynamics}
 
 I investigate which physical states and time scales a model must resolve to predict responses to operating or processing inputs.
 
@@ -24,7 +24,9 @@ I investigate how computing demand interacts with cooling and energy supply over
 
 I work with [Professor Fengqi You](https://www.peese.org/professor/) on dynamic modeling and optimization for precision materials manufacturing. I study how material structure evolves under changing processing conditions and how to optimize those conditions for a target structure.
 
-## Learning dynamics {#b.-learning-dynamics}
+## Learned dynamics {#b.-learning-dynamics}
+
+A model can learn the dynamics from data, from physical structure built into it, from pretraining and transfer, and from the coupling of several physical processes. I study what each source contributes.
 
 I develop neural operators to predict distributed dynamics under changing inputs and initial conditions. I study how prediction errors accumulate over a rollout and how accurately learned operators represent the sensitivities needed to optimize those inputs.
 

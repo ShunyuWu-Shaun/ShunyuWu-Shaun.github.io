@@ -90,7 +90,7 @@ handle, a few words and no explanation:
 | `kbbcm` | KbBcM | Adds the lag penalty, then the correction of repeated errors |
 | `criticoder` | CritiCoder | Pulls the measured pressure down at any hour |
 | `drift` | DRIFT | Moves the target of the robot |
-| `controller` | Constrained RL controller | Sets the initial state |
+| `controller` | Constrained RL controller | Sets the initial value of the second state |
 
 After a change, raise the version number of the script or stylesheet in
 `_quarto.yml` (`papers.js`: in `index.qmd`).

@@ -51,8 +51,9 @@
 
   /* -- 2  Models ---------------------------------------------------------- */
 
-  /* SPTO: one price forecast with two training losses, and the exact pump schedule for each forecast */
+  /* SPTO: one probabilistic price forecast with two training losses, and the exact pump schedule for each forecast */
   const spto = () => {
+    const SIGMA = 4;                                                      // standard deviation of the forecast distribution
     const T = [...Array(24).keys()];
     const price = T.map(t => 58 + 34 * near(t, 7.6, 1.7) + 62 * near(t, 18.8, 2.1) - 30 * near(t, 12.8, 2.3) - 16 * near(t, 3, 2.6));
     const demand = T.map(t => Math.round(3.2 + 3.6 * near(t, 7.8, 2.2) + 3.4 * near(t, 19, 2.6) + 1.9 * near(t, 13, 3)));
@@ -87,13 +88,13 @@
     noise.push(...noise.map(e => e.map(v => -v)));
     for (let k = 1; k <= 60; k++) {
       const m = at(w1), d = T.map(() => 0);
-      for (const e of noise) schedule(T.map(t => 2 * (m[t] + 4 * e[t]) - price[t])).forEach((n, t) => { d[t] += (ENERGY[ideal[t]] - ENERGY[n]) / 16; });
+      for (const e of noise) schedule(T.map(t => 2 * (m[t] + SIGMA * e[t]) - price[t])).forEach((n, t) => { d[t] += (ENERGY[ideal[t]] - ENERGY[n]) / 16; });
       const s = fit(d);
       w1 = w1.map((v, i) => v - 4 / Math.sqrt(k / 10 + 1) * s[i]);
     }
     /* k = 0: trained on the forecast error, k = 1: trained on the schedule cost */
     return {
-      price, ideal,
+      SIGMA, price, ideal,
       solve(k) { const m = at(mix(w0, w1, k)), u = schedule(m); return { m, u, extra: (cost(u) / cost(ideal) - 1) * 100 }; }
     };
   };
@@ -170,15 +171,15 @@
     };
   };
 
-  /* DRIFT: guided denoising of a bundle of trajectories. A path is a straight line plus sine modes. */
-  const N = 24, M = N - 1, STEPS = 24, SEEN = 10, TALL = 9;              // segments, modes, steps, modes the guidance sees, height in metres
+  /* DRIFT: denoising of one trajectory of 16 waypoints. A path is a straight line plus sine modes. */
+  const N = 16, M = N - 1, STEPS = 24, SEEN = 10, TALL = 9;              // segments, modes, steps, modes the guidance sees, height in metres
   const SIN = range(M, i => Float64Array.from(range(M, m => Math.sqrt(2 / N) * Math.sin(Math.PI * (m + 1) * (i + 1) / N))));
-  const VAR = range(M, m => 10.24 / (m + 1) ** 4);
+  const VAR = range(M, m => 6.83 / (m + 1) ** 4);
   const SIG = range(STEPS + 1, i => i < STEPS ? (1.7 ** 0.25 + i / (STEPS - 1) * (0.03 ** 0.25 - 1.7 ** 0.25)) ** 4 : 0);
   const ring = (x, y, r) => range(28, i => [x + r * Math.cos(i * Math.PI / 14), y + r * Math.sin(i * Math.PI / 14)]);
   const box = (x, y, w, h, a) => [[-w, -h], [w, -h], [w, h], [-w, h]]
     .map(([p, q]) => [x + (p * Math.cos(a) - q * Math.sin(a)) / 2, y + (p * Math.sin(a) + q * Math.cos(a)) / 2]);
-  const SCENE = { wide: 16, robot: [1.9, 4.5], target: [13.9, 5.8], limit: [12.6, 15.1, 1.1, 7.9], obstacles: [ring(5.3, 3.5, 1.2), box(9.2, 6.5, 2, 1.4, 0.4)] };
+  const SCENE = { wide: 16, robot: [1.9, 4.5], target: [13.9, 5.8], limit: [12.6, 15.1, 1.1, 7.4], obstacles: [ring(5.3, 3.5, 1.2), box(9.2, 6.5, 2, 1.4, 0.4)] };
   const NODES = SCENE.obstacles.flatMap(p => p.flatMap((a, i) => {
     const b = p[(i + 1) % p.length], n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.7));
     return p.length > 9 && i % 2 ? [] : range(n, k => mix(a, b, k / n));
@@ -243,47 +244,45 @@
     }
     return c;
   };
-  const pathLength = f => f.reduce((s, p, i) => i ? s + Math.hypot(p[0] - f[i - 1][0], p[1] - f[i - 1][1]) : 0, 0);
 
-  /* Constrained control: actor-critic learning with a bounded input and a state limit, from two sets of initial weights */
-  const controller = () => {
-    const DT = 0.1, U = 1.6, LIMIT = 1.2, R = 0.15, GAMMA = 0.98, AX = 2.5, AY = 1.5, CX = 2.4, CY = 1.45, ITER = 20;
-    /* Weights fitted offline to trajectories of nonlinear model predictive control of the same Van der Pol system */
-    const W0 = [6.3883, 1.906, 1.4527, .3386, .1432, -.9449, .6036, .0584, .0668, -.1856, -.3236, -.1458, -.551, .0874, .024, .2647, -.3111, .0339, -.2241, -.1054, -.1856, -.2846, -.0787, -.0038, -.1183, -.0985];
-    const T0 = [-2.6169, -4.2363, -3.2768, 8.1866, 3.9528, -1.8782, 3.9551, -1.808, -2.4803, -.9935, -.1237, 3.6975];
-    const over = y => Math.max(0, Math.abs(y) - LIMIT + 0.1), mono = (ds, f) => ds.flatMap(d => range(d + 1, i => f(d - i, i)));
-    const psi = (x, y) => mono([1, 3, 5], (a, b) => (x / AX) ** a * (y / AY) ** b);
-    const phi = (x, y) => [...mono([2, 4, 6, 8], (a, b) => (x / AX) ** a * (y / AY) ** b), 4 * over(y) ** 2, 4 * over(y) ** 2 * x / AX * Math.sign(y)];
-    const dphi = (x, y) => [...mono([2, 4, 6, 8], (a, b) => b ? b * (x / AX) ** a * (y / AY) ** (b - 1) / AY : 0), 8 * over(y) * Math.sign(y), 8 * over(y) * x / AX];
-    const next = (x, y, u) => [x + DT * y, y + DT * (-x + (1 - x * x) * y + u)], cost = (x, y, u) => DT * (x * x + 0.3 * y * y + R * u * u + 60 * over(y) ** 2);
-    const X = range(17 * 13, i => [(Math.floor(i / 13) / 8 - 1) * CX, (i % 13 / 6 - 1) * CY]), G = X.map(s => psi(...s));
-    const critic = lsq(X.map(s => phi(...s)), 1e-3), actor = lsq(G, 1e-3);
+  /* Constrained control: a torsional pendulum with a bounded input and an upper limit on its speed. Two actors get the
+     same number of actor-critic iterations. One starts from weights fitted to nonlinear model predictive control
+     (NMPC), the other from random weights. The barrier term in the cost keeps the state below the limit.
+     The seed gives random weights from which the training stays stable. */
+  const controller = (seed = 64, ITER = 4) => {
+    const DT = 0.1, U = 5, LIMIT = 0.2, R = 0.2, GAMMA = 0.99, BARRIER = 100, AX = 1.2, AY = 1.6, CX = [-1.1, 1.1], CY = [-1.6, 0.4], G = 17;
+    /* Least-squares fit to 600 state-input pairs, the first 10 of each of 60 NMPC runs with horizon 10 */
+    const T0 = [0.3274, -0.7481, -0.4601, 1.3545, -0.4152, 0.2417, -0.7423, 1.1471, -0.291, -0.5704];
+    const next = (x, y, u) => { const v = y + DT * (-4.9 * Math.sin(x) - 0.2 * y + u); return [x + DT * v, v]; };
+    const over = y => Math.max(0, y - LIMIT + 0.08), cost = (x, y, u) => x * x + y * y + R * u * u + BARRIER * over(y) ** 2;
+    const mono = (ds, f) => ds.flatMap(d => range(d + 1, i => f(d - i, i)));
+    const psi = (x, y) => [...mono([1, 2, 3], (a, b) => (x / AX) ** a * (y / AY) ** b), 10 * over(y)];
+    const phi = (x, y) => [...mono([2, 4, 6], (a, b) => (x / AX) ** a * (y / AY) ** b), 10 * over(y) ** 2, 10 * over(y) ** 2 * x / AX];
+    const dphi = (x, y) => [...mono([2, 4, 6], (a, b) => b ? b * (x / AX) ** a * (y / AY) ** (b - 1) / AY : 0), 20 * over(y), 20 * over(y) * x / AX];
+    const X = range(G * G, i => [mix([CX[0]], [CX[1]], Math.floor(i / G) / (G - 1))[0], mix([CY[0]], [CY[1]], i % G / (G - 1))[0]]);
+    const P = X.map(s => psi(...s)), critic = lsq(X.map(s => phi(...s)), 1e-3), actor = lsq(P, 1e-3);
     const train = (w, th) => {
-      const all = [th];
       for (let k = 0; k < ITER; k++) {
         const to = [], v = w;
         w = critic(X.map(([x, y], i) => {
-          const u = U * Math.tanh(dot(th, G[i])), n = next(x, y, u);
+          const u = U * Math.tanh(dot(th, P[i])), n = next(x, y, u);
           to.push(n);
-          return cost(x, y, u) + GAMMA * dot(v, phi(clamp(n[0], -CX, CX), clamp(n[1], -CY, CY)));
+          return cost(x, y, u) + GAMMA * dot(v, phi(clamp(n[0], ...CX), clamp(n[1], ...CY)));
         }));
-        th = mix(th, actor(to.map(n => clamp(-GAMMA * dot(w, dphi(...n)) / (2 * R * U), -2.2, 2.2))), 0.5);
-        all.push(th);
+        th = mix(th, actor(to.map(n => clamp(-GAMMA * DT * dot(w, dphi(...n)) / (2 * R * U), -2, 2))), 0.5);
       }
-      return all;
+      return th;
     };
-    const g = normal(15);
+    const g = random(seed), T1 = range(10, () => g() - 0.5), W = range(17, () => g() - 0.5);
     return {
-      LIMIT, ITER, runs: [train(W0, T0), train(range(26, g), range(12, () => 1.2 * g()))],
+      LIMIT, nmpc: train(W, T0), random: train(W, T1),
       roll(th, start) {
         const p = [start];
-        for (let k = 0; k < 120; k++) {
-          const [x, y] = p[k];
-          p.push(next(x, y, U * Math.tanh(dot(th, psi(x, y)))));
-          if (Math.abs(p[k + 1][1]) > 5) break;
-        }
+        for (let k = 0; k < 120; k++) { const [x, y] = p[k]; p.push(next(x, y, U * Math.tanh(dot(th, psi(x, y))))); }
         return p;
-      }
+      },
+      /* Steps until both states stay within 0.02 of the equilibrium */
+      settle(p) { let k = p.length - 1; while (k > 0 && Math.max(Math.abs(p[k][0]), Math.abs(p[k][1])) < 0.02) k--; return k + 1; }
     };
   };
 
@@ -348,7 +347,7 @@
       const set = v => { k = clamp(v, 0, 1); r = m.solve(k); };
       return {
         name: 'Training objective, from forecast error to schedule cost',
-        label: 'Electricity price over one day with its forecast, and the pumps that run each hour. Training on the schedule cost moves the pumps to cheaper hours.',
+        label: 'Electricity price over one day with its forecast distribution, and the pumps that run each hour. Training on the schedule cost moves the pumps to cheaper hours.',
         value: () => `Cost ${r.extra.toFixed(0)} percent above the best schedule`,
         auto: set, move: x => set(track.read(x)), nudge: dx => set(k + dx / 10), at: (w, h) => track.at(k, w, h),
         draw(c, w, h, dt) {
@@ -359,7 +358,10 @@
           c.beginPath(); c.moveTo(price[0][0], y1); c.lineTo(...price[0]); curve(c, price, false); c.lineTo(price[23][0], y1);
           c.fillStyle = shade; c.fill();
           curve(c, price); ink(c, INK, 1.6);
-          curve(c, f.map((v, t) => [X(t), Y(v)])); ink(c, TEAL, 2.2, [5, 4]);
+          const band = d => f.map((v, t) => [X(t), Y(v + d * 1.64 * m.SIGMA)]);
+          c.beginPath(); c.moveTo(...band(1)[0]); curve(c, band(1), false); c.lineTo(...band(-1)[23]); curve(c, band(-1).reverse(), false); c.closePath();
+          fill(c, TEAL, 0.16);
+          curve(c, band(0)); ink(c, TEAL, 2.2, [5, 4]);
           const top = y1 + 9, size = (h - 36 - top) / 3;
           for (let t = 0; t < 24; t++) for (let j = 0; j < 3; j++) {
             c.beginPath(); c.roundRect(PAD + t * cw + 1.2, top + (2 - j) * size + 1.2, cw - 2.4, size - 2.4, 2);
@@ -425,22 +427,21 @@
       };
     },
 
-    /* Noise becomes trajectories toward the target. The robot takes the shortest clear one. */
+    /* One trajectory from noise to a path. Every waypoint is
+       joined to the nearest LiDAR nodes, the local geometry that shapes it. */
     drift() {
-      let target = SCENE.target, paths, best, clear, clock = 9, scale = 1, stale = false;
+      let target = SCENE.target, path, links, clock = 9, scale = 1, stale = false;
       const solve = () => {
         stale = false;
-        paths = denoise(target, 14, 9);
-        const free = paths.map(p => clearance(p.at(-1)) > 0.3 ? pathLength(p.at(-1)) : Infinity);
-        clear = free.filter(isFinite).length;
-        best = free.indexOf(Math.min(...free));
+        [path] = denoise(target, 1, 70);
+        links = path.at(-1).slice(1, -1).map(p => NODES.map((n, i) => [Math.hypot(p[0] - n[0], p[1] - n[1]), i]).sort((a, b) => a[0] - b[0]).slice(0, 2).filter(v => v[0] < 2.4).map(v => v[1]));
       };
       const set = (x, y) => { const [a, b, c, e] = SCENE.limit; target = [clamp(x, a, b), clamp(y, c, e)]; clock = 1.6; stale = true; };
       solve();
       return {
         name: 'Target of the robot', free: true, seconds: 4.4,
-        label: 'Top view of a robot, two obstacles and a target. Random points turn into trajectories that lead to the target and avoid the obstacles.',
-        value: () => `${clear} of 14 trajectories keep clear of the obstacles`,
+        label: 'Top view of a robot, two obstacles seen as LiDAR nodes, and a target. Sixteen random waypoints turn into one trajectory that passes the obstacles and ends at the target.',
+        value: () => `Target at ${target.map(v => v.toFixed(1)).join(', ')} metres`,
         auto: null, enter() { clock = 0; }, release() { clock = 1.8; },
         at: w => { scale = w / SCENE.wide; return target.map(v => v * scale); },
         move: (x, y) => set(x / scale, y / scale), nudge: (dx, dy) => { set(target[0] + 0.3 * dx, target[1] + 0.3 * dy); },
@@ -450,72 +451,55 @@
           if (!grabbed) clock += dt;
           scale = w / SCENE.wide;
           const s = scale, px = p => [p[0] * s, p[1] * s], step = clamp(clock / 1.7, 0, 1) * STEPS, i = Math.min(STEPS - 1, Math.floor(step));
-          const lines = clamp(step - 9, 0, 8) / 8, now = paths.map(p => p[i].map((q, j) => px(mix(q, p[i + 1][j], step - i))));
+          const now = path[i].map((q, j) => px(mix(q, path[i + 1][j], step - i))), formed = clamp((step - 12) / 8, 0, 1);
           for (const o of SCENE.obstacles) { line(c, o.map(px)); c.closePath(); fill(c, '#eef1f4'); }
-          for (const n of NODES) disc(c, ...px(n), 1.5, INK, 0.75);
-          if (lines < 1) for (const p of now) for (const q of p.slice(1, -1)) disc(c, ...q, 1.7, TEAL, 0.55 * (1 - lines));
-          for (const p of now) { curve(c, p); ink(c, TEAL, 1.2, [], 0.42 * lines); }
+          links.forEach((l, j) => l.forEach(n => { line(c, [now[j + 1], px(NODES[n])]); ink(c, CORAL, 1, [], 0.42 * formed); }));
+          for (const n of NODES) disc(c, ...px(n), 1.8, INK, 0.75);
+          curve(c, now); ink(c, DEEP, 2.6, [], 0.15 + 0.85 * formed);
+          for (const q of now.slice(1, -1)) disc(c, ...q, 2.9, TEAL);
           let robot = px(SCENE.robot), show = 1;
-          if (best >= 0) {
-            curve(c, now[best]); ink(c, DEEP, 2.6, [], clamp(step - STEPS + 4, 0, 4) / 4);
-            const go = clamp((clock - 1.9) / 1.5, 0, 1), q = go * go * (3 - 2 * go) * N, j = Math.min(N - 1, Math.floor(q));
-            if (clock < 3.9) { robot = mix(now[best][j], now[best][j + 1], q - j); show = 1 - clamp((clock - 3.6) / 0.3, 0, 1); }
-            else show = clamp((clock - 3.9) / 0.3, 0, 1);
-          }
+          const go = clamp((clock - 1.9) / 1.5, 0, 1), q = go * go * (3 - 2 * go) * N, j = Math.min(N - 1, Math.floor(q));
+          if (clock < 3.9) { robot = mix(now[j], now[j + 1], q - j); show = 1 - clamp((clock - 3.6) / 0.3, 0, 1); }
+          else show = clamp((clock - 3.9) / 0.3, 0, 1);
           disc(c, ...robot, 6, DEEP, show);
           disc(c, ...robot, 2, '#ffffff', show);
         }
       };
     },
 
-    /* State plane with a limit on the second state. The handle is the initial state. */
+    /* The second state over time under its upper limit. The handle is its initial value. */
     controller() {
-      const m = controller(), [good, poor] = m.runs.map(r => r[0]), g = random(4);
-      const flow = range(70, () => m.roll(good, [5 * g() - 2.5, 2.2 * g() - 1.1])), phase = flow.map(() => 90 * g());
-      let start = [2, 0.9], a, b, crossed = false, clock = 0, spin = 0, box = [1, 1];
-      const X = x => box[0] / 2 + x * box[0] / 5.4, Y = y => box[1] / 2 - y * box[1] / 3.7, px = p => [X(p[0]), clamp(Y(p[1]), -60, box[1] + 60)];
-      const set = (x, y) => {
-        start = [clamp(x, -2.3, 2.3), clamp(y, -1, 1)];
-        [a, b] = [good, poor].map(w => m.roll(w, start));
-        const out = b.findIndex(p => Math.abs(p[1]) > m.LIMIT);
-        crossed = out > 0;
-        if (!crossed) return;
-        const p = b[out - 1], q = b[out], edge = Math.sign(q[1]) * m.LIMIT;
-        b = [...b.slice(0, out), mix(p, q, (edge - p[1]) / (q[1] - p[1]))];
-      };
-      set(...start);
+      const m = controller(), LAST = 90;
+      let y0 = -1.3, runs, steps, clock = 9, box = [1, 1];
+      const X = k => PAD + 8 + k / LAST * (box[0] - 2 * PAD - 8), Y = y => box[1] * (0.47 - y) / 2.25;
+      const set = y => { y0 = clamp(y, -1.4, 0.1); runs = [m.nmpc, m.random].map(w => m.roll(w, [0.8, y0])); steps = runs.map(m.settle); };
+      set(y0);
       return {
-        name: 'Initial state', free: true, seconds: 4,
-        label: 'State plane of a nonlinear system with a limit on the second state. With weights from predictive control the state reaches the origin. With random weights it leaves the limits.',
-        value: () => `${start[0].toFixed(1)}, ${start[1].toFixed(1)}`,
-        auto: p => { clock = 0; set(2 - 4 * p, 0.9 - 0.5 * p); }, release() { clock = 0; },
-        at: (w, h) => { box = [w, h]; return px(start); },
-        move: (x, y) => { clock = 0; set((x - box[0] / 2) * 5.4 / box[0], (box[1] / 2 - y) * 3.7 / box[1]); },
-        nudge: (dx, dy) => { clock = 0; set(start[0] + 0.15 * dx, start[1] - 0.15 * dy); },
+        name: 'Initial value of the second state', free: true, seconds: 4,
+        label: 'Second state of a torsional pendulum over time, with an upper limit. After the same training, both controllers stay below the limit. The one that starts from predictive control weights settles sooner than the one that starts from random weights.',
+        value: () => `${y0.toFixed(1)}. NMPC weights settle in ${steps[0]} steps, random weights in ${steps[1]}`,
+        auto: null, enter() { clock = 0; }, release() { clock = 0; },
+        at: (w, h) => { box = [w, h]; return [X(0), Y(y0)]; },
+        move: (x, y) => { clock = 9; set(0.47 - y * 2.25 / box[1]); },
+        nudge: (dx, dy) => { clock = 0; set(y0 + 0.1 * (dx - dy)); },
         draw(c, w, h, dt, grabbed) {
           box = [w, h];
           if (!grabbed) clock += dt;
-          spin += dt;
-          c.fillStyle = '#fdf1ee'; c.fillRect(0, 0, w, Y(m.LIMIT)); c.fillRect(0, Y(-m.LIMIT), w, h);
-          for (const s of [1, -1]) { line(c, [[0, Y(s * m.LIMIT)], [w, Y(s * m.LIMIT)]]); ink(c, CORAL, 1); }
-          flow.forEach((p, i) => {
-            const q = p.map(px), n = Math.floor(spin * 26 + phase[i]) % 100;
-            line(c, q); ink(c, TEAL, 1, [], 0.13);
-            const part = q.slice(n, n + 7);
-            if (part.length > 1) { line(c, part); ink(c, TEAL, 1.6, [], 0.5 * (1 - n / 100)); }
-          });
-          const A = a.map(px), B = b.map(px), n = Math.floor(clock * 34);
-          line(c, B); ink(c, GREY, 2.2, [5, 4]);
-          line(c, A); ink(c, TEAL, 2.8);
-          disc(c, X(0), Y(0), 5, '#ffffff'); c.beginPath(); c.arc(X(0), Y(0), 5, 0, 2 * Math.PI); ink(c, DEEP, 1.8);
-          if (n < B.length) disc(c, ...B[n], 4, MUTED);
-          if (crossed) {                                          // the random weights leave the limit here
-            const [x, y] = B.at(-1), r = 4.5;
-            line(c, [[x - r, y - r], [x + r, y + r]]); ink(c, RED, 2.2);
-            line(c, [[x + r, y - r], [x - r, y + r]]); ink(c, RED, 2.2);
+          c.fillStyle = '#fdf1ee'; c.fillRect(0, 0, w, Y(m.LIMIT));
+          line(c, [[0, Y(m.LIMIT)], [w, Y(m.LIMIT)]]); ink(c, CORAL, 1);
+          write(c, 'limit', w - PAD, Y(m.LIMIT) - 7, RED, 'right');
+          line(c, [[X(0), Y(0)], [X(LAST), Y(0)]]); ink(c, RULE, 1);
+          const n = Math.min(LAST, clock * 34), k = Math.floor(n);
+          for (const i of [1, 0]) {
+            const color = [TEAL, GREY][i], q = runs[i].slice(0, LAST + 1).map((p, t) => [X(t), Y(p[1])]), done = q.slice(0, k + 1);
+            if (k < LAST) done.push(mix(q[k], q[k + 1], n - k));
+            line(c, q); ink(c, color, 1.4, [], 0.3);
+            line(c, done); ink(c, color, i ? 2.2 : 2.8, i ? [5, 4] : []);
+            if (n >= steps[i]) disc(c, X(steps[i]), Y(0), 4.5, [DEEP, MUTED][i]);
+            else disc(c, ...done.at(-1), 4, [DEEP, MUTED][i]);
           }
-          if (n < A.length) disc(c, ...A[n], 4.5, DEEP);
-          names(c, [['NMPC weights', TEAL], ['random weights', MUTED]]);
+          write(c, `NMPC weights, ${steps[0]} steps`, w - PAD, h - PAD - 20, TEAL, 'right');
+          write(c, `random weights, ${steps[1]} steps`, w - PAD, h - PAD, MUTED, 'right');
         }
       };
     }
